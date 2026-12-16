@@ -47,7 +47,8 @@
 #define CONFIGURED 0
 
 // define if you have a display
-#define disp 0
+#define disp 1
+#define HELTEC_WP_V1_2 1
 
 // define if you have a flipper zero dev board
 #define fz 0

@@ -22,6 +22,10 @@
 
 #include "display.h"
 
+#if disp && HELTEC_WP_V1_2
+EInkDisplay_WirelessPaperV1_2 *Display::wp_display = nullptr;
+#endif
+
 /**
  * With a tad bit of magic you can now select which drivers to use,
  * as well as save a crap ton of program space.
@@ -128,6 +132,18 @@ Display::~Display() {
  * Function to initialize the screen ONLY.
  */
 void Display::startScreen() {
+#if disp && HELTEC_WP_V1_2
+  if (wp_display == nullptr) {
+    wp_display = new EInkDisplay_WirelessPaperV1_2();
+  }
+  wp_display->landscape();
+  // wp_display->setFont(FreeMonoBold12pt7b);
+  wp_display->clearMemory();
+  wp_display->setCursor(10, 45);
+  wp_display->print("minigotchi");
+  wp_display->update();
+  return;
+#endif
 // holy preprocessors... thank god for inventing them.
 // remember... the only way to prevent AI from fucking up your code is by
 // writing it yourself. and for whoever is reading this, do NOT indent
@@ -327,6 +343,14 @@ String Display::abbreviateText(const String &in) {
  * @param face Face to use
  */
 void Display::updateDisplay(String face) {
+#if disp && HELTEC_WP_V1_2
+  if (wp_display == nullptr) return;
+  wp_display->clearMemory();
+  wp_display->setCursor(10, 45);
+  wp_display->print(face);
+  wp_display->update();
+  return;
+#endif
 #if disp
   // ensure face is also abbreviated
   face = abbreviateText(face);
@@ -340,6 +364,16 @@ void Display::updateDisplay(String face) {
  * @param text Additional text under the face
  */
 void Display::updateDisplay(String face, String text) {
+#if disp && HELTEC_WP_V1_2
+  if (wp_display == nullptr) return;
+  wp_display->clearMemory();
+  wp_display->setCursor(10, 45);
+  wp_display->print(face);
+  wp_display->setCursor(10, 80);
+  wp_display->print(text);
+  wp_display->update();
+  return;
+#endif
 #if disp
   if (Config::display) {
     // abbreviate to save screen space

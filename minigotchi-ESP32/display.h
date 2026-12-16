@@ -30,6 +30,10 @@
 // words cannot describe how much space this has saved me
 #if disp
 
+#if HELTEC_WP_V1_2
+#include <heltec-eink-modules.h>
+#endif
+
 #if SSD1306 || WEMOS_OLED_SHIELD || SSD1305
 #include <Adafruit_GFX.h>
 #endif
@@ -154,6 +158,9 @@ private:
   static unsigned long delayTime;
   static String abbreviateText(const String &in);
 #if disp
+#if HELTEC_WP_V1_2
+  static EInkDisplay_WirelessPaperV1_2 *wp_display;
+#endif
 #if SSD1306 || WEMOS_OLED_SHIELD
   static Adafruit_SSD1306 *ssd1306_adafruit_display;
 #endif
