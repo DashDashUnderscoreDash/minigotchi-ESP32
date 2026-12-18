@@ -1,37 +1,44 @@
-# Minigotchi-ESP32 on Heltec Wireless Paper V1.2
+# Minigotchi — Heltec Wireless Paper V1.2 (Pwnachu UI)
 
-![Minigotchi Wireless Paper Preview](images/minigotchi-wp-preview.gif)
+Custom Pwnachu-inspired 250×122 e-ink firmware build for the **Heltec Wireless Paper V1.2** (ESP32-S3, 8 MB flash), featuring an inverted `16×16` triangle-and-dash brand mark, NVS-persisted progression, weighted speech bubbles, and `PRG` button deep-sleep/refresh controls.
 
-Working setup for running `minigotchi-ESP32` on the **Heltec Wireless Paper V1.2** (`E0213A367` 2.13" E-Ink panel, ESP32-S3, SX1262 LoRa, CP2102 USB-to-UART) compiled in **GitHub Codespaces** and flashed from an **Android phone** without local PC drivers or admin rights.
+## Preview
 
-## Hardware & Build Info
-- **Board:** Heltec Wireless Paper V1.2 (ESP32-S3, 8 MB Flash)
-- **Display:** `E0213A367` 2.13" E-Ink (250x122 usable, black/white) via `heltec-eink-modules` by `todd-herbert`
-- **USB Bridge:** Silicon Labs CP2102
-- **ESP32 Arduino Core:** `2.0.17`
-- **Partition Scheme:** `default_8MB` with `FlashSize=8M` (dual ~3 MB app slots for OTA + 1.5 MB LittleFS)
-- **Build Flags:** `-DWIRELESS_PAPER` (C++), `-z muldefs` (linker)
-- **Modified / Added Files:** `config.h`, `config.cpp`, `display.h`, `display.cpp`, `logger.h`, `logger.cpp`, `webui.cpp`, `minigotchi-ESP32.ino`
+<!-- Place the case-matched standalone cutout image in your repo (e.g. assets/pwnachu-case.png) -->
+![Pwnachu Wireless Paper V1.2 in 3D-printed case](assets/pwnachu-case.png)
 
-## Features Added
-- **OG Pwnagotchi E-Ink Layout:** Crisp landscape layout with `fastmodeOn()` partial refreshes and a 15-second refresh cooldown (`WP_REFRESH_COOLDOWN_MS`) to minimize flicker and screen wear.
-- **RAM-First Detection Logging (`logger.h` / `logger.cpp`):** Buffers detections in RAM while scanning and batch-flushes to LittleFS (`/detections.csv`) every **25 entries** or **60 seconds**.
-- **WebUI Log Routes:** Added `/logs` (view/download `/detections.csv`) and `/clear` (wipe RAM buffer and reset CSV) on the local WebUI (`192.168.4.1`).
-- **Software Off Button (Deep Sleep):** Hold the **`PRG` button (GPIO 0)** for **2 seconds** to flush any remaining RAM logs to LittleFS, display a sleepy face on the e-ink screen, and enter Deep Sleep. Press `PRG` again to wake.
-- **Dual-Slot 8MB OTA Ready:** Uses `default_8MB` so future firmware updates can be pushed over the air.
+## Hardware & Enclosure
 
-## 1. Prerequisites (GitHub Codespaces)
-Install the required display library into your Arduino libraries folder:
-```bash
-git clone https://github.com/todd-herbert/heltec-eink-modules.git ~/Arduino/libraries/heltec-eink-modules
-```
+- **MCU & Display:** Heltec Wireless Paper V1.2 (ESP32-S3, 250×122 monochrome e-ink panel, 8 MB flash)
+- **Case:** [Case for Heltec LoRa Paper ESP32 on MakerWorld](https://makerworld.com/en/models/793466-case-for-heltec-lora-paper-esp32#profileId-732249)
+- **Antenna:** Short 90-degree bent SMA antenna
+- **Battery Readout:** Displays `BAT --%` placeholder above `AUTO` until the board's exact ADC/sense divider pin is verified and calibrated
 
-## 2. Build Command (`arduino-cli`)
+## Controls & Refresh Cadence
+
+- **Single-tap `PRG` (GPIO0, ~50 ms–1500 ms while awake):** Requests an immediate full e-ink refresh (`Display::requestFullRefresh()`)
+- **Hold `PRG` for 2 seconds:** Increments NVS sleep tracking, renders the `(-.-)` face with a `ZZZ` speech bubble, and enters `esp_deep_sleep_start()` (tap `PRG` to wake)
+- **Scheduled full refresh:** Every 5 minutes to reduce ghosting, with event/speech-bubble updates aligned to refresh ticks
+
+## Firmware Layout
+
+- `minigotchi-ESP32/pwnachu_ui.h` — `16×16` `PROGMEM` triangle-and-dash logo (`kDashTriangleLogo16x16`), mood/ASCII face mapping, NVS `Preferences` state (`pwnachu` namespace: `lv`, `exp`, `sleeps`, `peak_ap`), EXP curve, and speech-bubble pools
+- `minigotchi-ESP32/display.h` & `minigotchi-ESP32/display.cpp` — Full-refresh hook, logo rendering, `BAT --%` placeholder, and 250×122 layout integration
+- `minigotchi-ESP32/minigotchi-ESP32.ino` — `PRG` short-tap full refresh and 2-second hold `ZZZ` deep-sleep flow
+
+## Build & Merge (ESP32-S3, 8 MB)
+
 ```bash
 cd /workspaces/minigotchi-ESP32 && \
 ./bin/arduino-cli compile \
   --fqbn esp32:esp32:esp32s3:FlashSize=8M,PartitionScheme=default_8MB \
   --build-property "compiler.cpp.extra_flags=-DWIRELESS_PAPER" \
   --build-property "compiler.c.elf.extra_flags=-z muldefs" \
-  minigotchi-ESP32
-```
+  --output-dir build_out \
+  minigotchi-ESP32 && \
+python3 -m esptool --chip esp32s3 merge-bin -o build_out/minigotchi-wp-v1.2-merged.bin \
+  --flash-mode dio --flash-freq 80m --flash-size 8MB \
+  0x0 build_out/minigotchi-ESP32.ino.bootloader.bin \
+  0x8000 build_out/minigotchi-ESP32.ino.partitions.bin \
+  0xe000 "$(find ~/.arduino15/packages/esp32/hardware/esp32 -maxdepth 1 -mindepth 1 -type d | head -n 1)/tools/partitions/boot_app0.bin" \
+  0x10000 build_out/minigotchi-ESP32.ino.bin
