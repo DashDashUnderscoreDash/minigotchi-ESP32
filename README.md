@@ -5,7 +5,7 @@ Custom Pwnachu-inspired 250×122 e-ink firmware build for the **Heltec Wireless 
 ## Preview
 
 <!-- Place the case-matched standalone cutout image in your repo (e.g. assets/pwnachu-case.png) -->
-![Pwnachu Wireless Paper V1.2 in 3D-printed case](assets/pwnachu-case.png)
+![Pwnachu Wireless Paper V1.2 in 3D-printed case]([assets/pwnachu-case.png](https://github.com/DashDashUnderscoreDash/minigotchi-ESP32/blob/main/images/pwnachu-case.png))
 
 ## Hardware & Enclosure
 
