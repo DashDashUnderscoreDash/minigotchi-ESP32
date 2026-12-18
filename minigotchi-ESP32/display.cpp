@@ -1,3 +1,4 @@
+#include "pwnachu_ui.h"
 /*
  * Minigotchi: An even smaller Pwnagotchi
  * Copyright (C) 2026 dj1ch
@@ -131,17 +132,106 @@ Display::~Display() {
 /**
  * Function to initialize the screen ONLY.
  */
+#if disp && HELTEC_WP_V1_2
+static volatile bool wp_force_full_refresh = false;
+static PwnState wp_pwn_state;
+static bool wp_pwn_loaded = false;
+static unsigned long wp_last_refresh = 0;
+static const unsigned long WP_REFRESH_COOLDOWN_MS = 15000;
+static String wp_last_face = "";
+static String wp_last_text = "";
+
+static void wp_render_og(EInkDisplay_WirelessPaperV1_2 *disp_ptr, const String &face, const String &text, bool force = false) {
+    if (disp_ptr == nullptr) return;
+    unsigned long now = millis();
+
+    if (!wp_pwn_loaded) {
+        PwnUI::loadState(wp_pwn_state);
+        wp_pwn_loaded = true;
+    }
+    // Start at 0 so the very first render after boot is a clean full wipe
+    static unsigned long lastFullRefresh = 0;
+    bool manualFull = wp_force_full_refresh;
+    if (manualFull) {
+        wp_force_full_refresh = false;
+        force = true;
+    }
+    bool doFullRefresh = manualFull || (lastFullRefresh == 0) || (now - lastFullRefresh >= 300000UL); // Every 5 minutes
+
+    if (!force && !doFullRefresh && (now - wp_last_refresh < WP_REFRESH_COOLDOWN_MS) && face == wp_last_face && text == wp_last_text) {
+        return;
+    }
+    if (!force && !doFullRefresh && (now - wp_last_refresh < WP_REFRESH_COOLDOWN_MS)) {
+        return;
+    }
+
+    wp_last_refresh = now;
+    wp_last_face = face;
+    wp_last_text = text;
+
+    if (doFullRefresh) {
+        disp_ptr->fastmodeOff();
+        lastFullRefresh = now;
+    }
+
+    disp_ptr->clearMemory();
+
+    // Top status bar (symmetrical 6px gap above line at y=22)
+    disp_ptr->setTextSize(1);
+    disp_ptr->setCursor(6, 16);
+    disp_ptr->print("CH *  APS 0");
+    disp_ptr->drawBitmap(230, 22, kDashTriangleLogo16x16, 16, 16, BLACK);
+
+    unsigned long secs = now / 1000;
+    unsigned long mins = secs / 60;
+    unsigned long hrs = mins / 60;
+    char uptime_str[16];
+    snprintf(uptime_str, sizeof(uptime_str), "UP %02lu:%02lu:%02lu", hrs, mins % 60, secs % 60);
+    disp_ptr->setCursor(155, 16);
+    disp_ptr->print(uptime_str);
+
+    disp_ptr->drawLine(0, 22, 250, 22, BLACK);
+
+    // Sub-header (minigotchi>)
+    disp_ptr->setTextSize(1);
+    disp_ptr->setCursor(6, 36);
+    disp_ptr->print("minigotchi>");
+
+    // HUGE Pwnagotchi Face (Centered vertically between y=22 and y=100)
+    disp_ptr->setTextSize(4);
+    int faceWidth = face.length() * 20;
+    int faceX = (250 - faceWidth) / 2;
+    if (faceX < 6) faceX = 6;
+    disp_ptr->setCursor(faceX, 46);
+    disp_ptr->print(face);
+
+    // Bottom status line (moved lower to y=100, text symmetrical below it)
+    disp_ptr->drawLine(0, 100, 250, 100, BLACK);
+    disp_ptr->setTextSize(1);
+    disp_ptr->setCursor(6, 114);
+    disp_ptr->print(text.length() > 0 ? text : "minigotchi");
+
+    disp_ptr->setCursor(215, 114);
+    disp_ptr->setCursor(196, 98);
+    disp_ptr->print("BAT --%");
+    disp_ptr->print("AUTO");
+
+    disp_ptr->update();
+
+    if (doFullRefresh) {
+        disp_ptr->fastmodeOn();
+    }
+}
+#endif
+
 void Display::startScreen() {
 #if disp && HELTEC_WP_V1_2
   if (wp_display == nullptr) {
     wp_display = new EInkDisplay_WirelessPaperV1_2();
   }
   wp_display->landscape();
-  // wp_display->setFont(FreeMonoBold12pt7b);
-  wp_display->clearMemory();
-  wp_display->setCursor(10, 45);
-  wp_display->print("minigotchi");
-  wp_display->update();
+  wp_display->fastmodeOn();
+  wp_render_og(wp_display, "(o_o)", "minigotchi booting...", true);
   return;
 #endif
 // holy preprocessors... thank god for inventing them.
@@ -342,13 +432,15 @@ String Display::abbreviateText(const String &in) {
  * Updates the face ONLY
  * @param face Face to use
  */
+
+void Display::requestFullRefresh() {
+    wp_force_full_refresh = true;
+}
+
 void Display::updateDisplay(String face) {
 #if disp && HELTEC_WP_V1_2
   if (wp_display == nullptr) return;
-  wp_display->clearMemory();
-  wp_display->setCursor(10, 45);
-  wp_display->print(face);
-  wp_display->update();
+  wp_render_og(wp_display, face, wp_last_text);
   return;
 #endif
 #if disp
@@ -366,12 +458,7 @@ void Display::updateDisplay(String face) {
 void Display::updateDisplay(String face, String text) {
 #if disp && HELTEC_WP_V1_2
   if (wp_display == nullptr) return;
-  wp_display->clearMemory();
-  wp_display->setCursor(10, 45);
-  wp_display->print(face);
-  wp_display->setCursor(10, 80);
-  wp_display->print(text);
-  wp_display->update();
+  wp_render_og(wp_display, face, text);
   return;
 #endif
 #if disp
