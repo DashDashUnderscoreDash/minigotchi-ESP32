@@ -1,0 +1,89 @@
+name: Build firmware (Heltec Wireless Paper V1.2)
+
+# Builds the sketch on every push and on manual run, then uploads the compiled
+# firmware as downloadable artifacts:
+#   - minigotchi-ESP32.ino.bin        -> the APP image, use this for OTA /update
+#   - minigotchi-wp-v1.2-merged.bin   -> full image for USB flashing at 0x0
+#
+# Reproduces Dash's verified toolchain: esp32 core 2.0.10 + the custom
+# misc/2.0.10/platform.txt (adds -zmuldefs) + default_8MB partitions.
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'minigotchi-ESP32/**'
+      - 'misc/**'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      FQBN: esp32:esp32:esp32s3:PartitionScheme=default_8MB,FlashSize=8M,PSRAM=disabled
+      CORE_VER: 2.0.10
+      SKETCH: minigotchi-ESP32
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install arduino-cli
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | sh -s
+          echo "$PWD/bin" >> "$GITHUB_PATH"
+
+      - name: Configure arduino-cli
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://raw.githubusercontent.com/espressif/arduino-esp32/gh-pages/package_esp32_index.json
+          arduino-cli config set library.enable_unsafe_install true
+          arduino-cli core update-index
+
+      - name: Install ESP32 core ${{ env.CORE_VER }}
+        run: arduino-cli core install esp32:esp32@${{ env.CORE_VER }}
+
+      - name: Overlay custom platform.txt (-zmuldefs etc.)
+        run: |
+          CORE_DIR="$HOME/.arduino15/packages/esp32/hardware/esp32/${CORE_VER}"
+          cp "misc/${CORE_VER}/platform.txt" "$CORE_DIR/platform.txt"
+          echo "Overlaid platform.txt into $CORE_DIR"
+
+      - name: Install libraries
+        run: |
+          # external libs linked in the verified build (core libs come with the core)
+          arduino-cli lib install --git-url https://github.com/todd-herbert/heltec-eink-modules
+          arduino-cli lib install --git-url https://github.com/bmorcelli/ESPAsyncWebServer
+          arduino-cli lib install --git-url https://github.com/me-no-dev/AsyncTCP
+          arduino-cli lib install ArduinoJson
+
+      - name: Compile
+        run: |
+          arduino-cli compile \
+            --fqbn "$FQBN" \
+            --build-property "compiler.c.extra_flags=-DWIRELESS_PAPER" \
+            --build-property "compiler.cpp.extra_flags=-DWIRELESS_PAPER" \
+            --output-dir build_ci \
+            "$SKETCH"
+          ls -la build_ci
+
+      - name: Merge full flash image
+        run: |
+          python3 -m pip install --quiet esptool
+          BOOT_APP0="$HOME/.arduino15/packages/esp32/hardware/esp32/${CORE_VER}/tools/partitions/boot_app0.bin"
+          python3 -m esptool --chip esp32s3 merge_bin \
+            -o build_ci/minigotchi-wp-v1.2-merged.bin \
+            --flash_mode dio --flash_freq 80m --flash_size 8MB \
+            0x0    build_ci/${SKETCH}.ino.bootloader.bin \
+            0x8000 build_ci/${SKETCH}.ino.partitions.bin \
+            0xe000 "$BOOT_APP0" \
+            0x10000 build_ci/${SKETCH}.ino.bin
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: minigotchi-firmware
+          path: |
+            build_ci/${{ env.SKETCH }}.ino.bin
+            build_ci/minigotchi-wp-v1.2-merged.bin
+          if-no-files-found: error
