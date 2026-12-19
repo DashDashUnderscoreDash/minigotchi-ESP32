@@ -141,6 +141,40 @@ static const unsigned long WP_REFRESH_COOLDOWN_MS = 15000;
 static String wp_last_face = "";
 static String wp_last_text = "";
 
+/* Heltec Wireless Paper battery sense:
+ *   VBAT --[ /2 divider + P-MOSFET ]--> GPIO20 (ADC_IN)
+ *   gate = GPIO19 (ADC_CTRL): drive LOW to enable the divider.
+ * GPIO20 is an ADC2 pin, which the active WiFi radio can briefly lock, so we
+ * sample several times and ignore failed (zero) reads. Returns VBAT in mV, or
+ * -1 if it couldn't get a reading this round. */
+static const int WP_ADC_CTRL = 19;
+static const int WP_ADC_IN   = 20;
+
+static int wp_read_battery_mv() {
+    pinMode(WP_ADC_CTRL, OUTPUT);
+    digitalWrite(WP_ADC_CTRL, LOW);        // enable divider (P-MOSFET on)
+    delay(10);
+    uint32_t sum = 0;
+    int good = 0;
+    for (int i = 0; i < 16; i++) {
+        uint32_t mv = analogReadMilliVolts(WP_ADC_IN);  // 0 if ADC2 busy w/ WiFi
+        if (mv > 100) { sum += mv; good++; }
+        delay(2);
+    }
+    digitalWrite(WP_ADC_CTRL, HIGH);       // disconnect divider to save power
+    if (good == 0) return -1;
+    return (int)((sum / good) * 2);        // undo the /2 divider -> VBAT mV
+}
+
+/* Rough LiPo state-of-charge: 4.20V = 100%, 3.30V = 0%. -1 if no reading. */
+static int wp_battery_pct() {
+    int mv = wp_read_battery_mv();
+    if (mv < 0) return -1;
+    if (mv > 4200) mv = 4200;
+    if (mv < 3300) mv = 3300;
+    return (int)((mv - 3300) * 100 / (4200 - 3300));
+}
+
 static void wp_render_og(EInkDisplay_WirelessPaperV1_2 *disp_ptr, const String &face, const String &text, bool force = false) {
     if (disp_ptr == nullptr) return;
     unsigned long now = millis();
@@ -252,7 +286,10 @@ static void wp_render_og(EInkDisplay_WirelessPaperV1_2 *disp_ptr, const String &
     const char *pkt_str = "PKT 0.0/s";
     disp_ptr->setCursorTopLeft(pkt_str, 6, 100);
     disp_ptr->print(pkt_str);
-    const char *bat_str = "BAT --%";
+    char bat_str[12];
+    int batPct = wp_battery_pct();
+    if (batPct >= 0) snprintf(bat_str, sizeof(bat_str), "BAT %d%%", batPct);
+    else             snprintf(bat_str, sizeof(bat_str), "BAT --%%");
     disp_ptr->setCursorTopLeft(bat_str, 192, 100);
     disp_ptr->print(bat_str);
 
