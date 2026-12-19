@@ -21,6 +21,7 @@
  */
 
 #include "deauth.h"
+#include "logger.h"
 
 /** developer note:
  *
@@ -193,6 +194,7 @@ bool Deauth::select() {
     Deauth::randomIndex = random(apCount);
     Deauth::randomAP = WiFi.SSID(Deauth::randomIndex);
     uint8_t encType = WiFi.encryptionType(Deauth::randomIndex);
+    Logger::logDetection("ap_selected", randomAP, WiFi.RSSI(Deauth::randomIndex));
 
     Serial.print(mood.getNeutral() + " Selected random AP: ");
     Serial.println(randomAP.c_str());

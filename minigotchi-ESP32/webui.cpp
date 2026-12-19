@@ -21,6 +21,7 @@
  */
 
 #include "webui.h"
+#include "logger.h"
 
 bool WebUI::running = false;
 
@@ -157,6 +158,8 @@ WebUI::WebUI() {
   dnsServer.start(53, "*", WiFi.softAPIP());
 
   server.begin();
+  Serial.println(mood.getIntense() + " WebUI live at http://" + WiFi.softAPIP().toString());
+  Display::updateDisplay(mood.getHappy(), "AP: 192.168.4.1");
   WebUI::running = true;
 
   while (running) {
@@ -204,6 +207,22 @@ void WebUI::setupServer() {
       request->send(200, "text/html",
                     mood.getBroken() + " No <b>valid</b> input received.<br><a "
                                        "href=\"/\">Return to Home Page</a>");
+    }
+  });
+
+  server.on("/logs", HTTP_GET, [](AsyncWebServerRequest *request) {
+    if (LittleFS.exists(Logger::getLogPath())) {
+      request->send(LittleFS, Logger::getLogPath(), "text/csv", true);
+    } else {
+      request->send(404, "text/plain", "No log file found.");
+    }
+  });
+
+  server.on("/clear", HTTP_GET, [](AsyncWebServerRequest *request) {
+    if (Logger::clearLogs()) {
+      request->send(200, "text/html", mood.getHappy() + " Logs cleared!<br><a href=\"/\">Return to Home Page</a>");
+    } else {
+      request->send(500, "text/plain", "Failed to clear logs.");
     }
   });
 

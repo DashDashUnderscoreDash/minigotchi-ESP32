@@ -176,45 +176,92 @@ static void wp_render_og(EInkDisplay_WirelessPaperV1_2 *disp_ptr, const String &
 
     disp_ptr->clearMemory();
 
-    // Top status bar (symmetrical 6px gap above line at y=22)
+    // Top status bar (250x122, top-left aligned via setCursorTopLeft)
     disp_ptr->setTextSize(1);
-    disp_ptr->setCursor(6, 16);
-    disp_ptr->print("CH *  APS 0");
-    disp_ptr->drawBitmap(230, 22, kDashTriangleLogo16x16, 16, 16, BLACK);
+    const char *ch_aps = "CH * APS 0";
+    disp_ptr->setCursorTopLeft(ch_aps, 6, 4);
+    disp_ptr->print(ch_aps);
 
     unsigned long secs = now / 1000;
     unsigned long mins = secs / 60;
     unsigned long hrs = mins / 60;
     char uptime_str[16];
     snprintf(uptime_str, sizeof(uptime_str), "UP %02lu:%02lu:%02lu", hrs, mins % 60, secs % 60);
-    disp_ptr->setCursor(155, 16);
+    disp_ptr->setCursorTopLeft(uptime_str, 164, 4);
     disp_ptr->print(uptime_str);
 
-    disp_ptr->drawLine(0, 22, 250, 22, BLACK);
+    disp_ptr->drawLine(0, 16, 250, 16, BLACK);
 
-    // Sub-header (minigotchi>)
+    // Sub-header & upper-right 16x16 logo (clear of bubble)
     disp_ptr->setTextSize(1);
-    disp_ptr->setCursor(6, 36);
-    disp_ptr->print("minigotchi>");
+    const char *brand = "minigotchi>";
+    disp_ptr->setCursorTopLeft(brand, 6, 20);
+    disp_ptr->print(brand);
+    disp_ptr->drawBitmap(228, 19, kDashTriangleLogo16x16, 16, 16, BLACK);
 
-    // HUGE Pwnagotchi Face (Centered vertically between y=22 and y=100)
-    disp_ptr->setTextSize(4);
-    int faceWidth = face.length() * 20;
-    int faceX = (250 - faceWidth) / 2;
-    if (faceX < 6) faceX = 6;
-    disp_ptr->setCursor(faceX, 46);
+    // Left column: framed ASCII face box + Lv/EXP bar
+    const int boxX = 6, boxY = 32, boxW = 100, boxH = 40;
+    disp_ptr->drawRect(boxX, boxY, boxW, boxH, BLACK);
+    disp_ptr->setTextSize(2);
+    uint16_t faceW = disp_ptr->getTextWidth(face);
+    int faceX = boxX + ((int)boxW - (int)faceW) / 2;
+    if (faceX < boxX + 4) faceX = boxX + 4;
+    disp_ptr->setCursorTopLeft(face, faceX, boxY + 10);
     disp_ptr->print(face);
 
-    // Bottom status line (moved lower to y=100, text symmetrical below it)
-    disp_ptr->drawLine(0, 100, 250, 100, BLACK);
     disp_ptr->setTextSize(1);
-    disp_ptr->setCursor(6, 114);
-    disp_ptr->print(text.length() > 0 ? text : "minigotchi");
+    String lv_str = String("Lv") + String(wp_pwn_state.level);
+    disp_ptr->setCursorTopLeft(lv_str, 6, 80);
+    disp_ptr->print(lv_str);
+    const char *exp_lbl = "EXP";
+    disp_ptr->setCursorTopLeft(exp_lbl, 30, 80);
+    disp_ptr->print(exp_lbl);
+    const int barX = 54, barY = 78, barW = 52, barH = 12;
+    disp_ptr->drawRect(barX, barY, barW, barH, BLACK);
+    uint16_t expMax = PwnUI::expForLevel(wp_pwn_state.level);
+    if (expMax > 0 && wp_pwn_state.exp > 0) {
+        uint16_t fillW = (uint16_t)((barW - 4) * min<uint16_t>(wp_pwn_state.exp, expMax) / expMax);
+        if (fillW > 0) disp_ptr->fillRect(barX + 2, barY + 2, fillW, barH - 4, BLACK);
+    }
 
-    disp_ptr->setCursor(215, 114);
-    disp_ptr->setCursor(196, 98);
-    disp_ptr->print("BAT --%");
-    disp_ptr->print("AUTO");
+    // Right column: speech box (left of 16x16 logo) + non-duplicated stats
+    const int bubX = 118, bubY = 21, bubW = 104, bubH = 20;
+    disp_ptr->drawRect(bubX, bubY, bubW, bubH, BLACK);
+    String bubble = text.length() > 0 ? text : String(wp_pwn_state.speech);
+    while (bubble.length() > 1 && disp_ptr->getTextWidth(bubble) > (uint16_t)(bubW - 8)) {
+        bubble = bubble.substring(0, bubble.length() - 2) + ".";
+    }
+    disp_ptr->setCursorTopLeft(bubble, bubX + 4, bubY + 5);
+    disp_ptr->print(bubble);
+
+    String peak_str = String("Peak APs: ") + String(wp_pwn_state.peakAPs);
+    disp_ptr->setCursorTopLeft(peak_str, 118, 54);
+    disp_ptr->print(peak_str);
+    const char *mode_str = "Mode: AUTO";
+    disp_ptr->setCursorTopLeft(mode_str, 118, 66);
+    disp_ptr->print(mode_str);
+    String sp = String(wp_pwn_state.speech);
+    while (sp.length() > 1 && disp_ptr->getTextWidth(sp) > (uint16_t)(244 - 118)) {
+        sp = sp.substring(0, sp.length() - 2) + ".";
+    }
+    disp_ptr->setCursorTopLeft(sp, 118, 78);
+    disp_ptr->print(sp);
+
+    // Bottom status area (2 clean rows, no AUTO collision)
+    disp_ptr->drawLine(0, 96, 250, 96, BLACK);
+    const char *pkt_str = "PKT 0.0/s";
+    disp_ptr->setCursorTopLeft(pkt_str, 6, 100);
+    disp_ptr->print(pkt_str);
+    const char *bat_str = "BAT --%";
+    disp_ptr->setCursorTopLeft(bat_str, 192, 100);
+    disp_ptr->print(bat_str);
+
+    const char *prg_str = "PRG:RFR/ZZZ";
+    disp_ptr->setCursorTopLeft(prg_str, 6, 111);
+    disp_ptr->print(prg_str);
+    const char *auto_str = "AUTO";
+    disp_ptr->setCursorTopLeft(auto_str, 218, 111);
+    disp_ptr->print(auto_str);
 
     disp_ptr->update();
 
