@@ -22,6 +22,8 @@
 
 #include "webui.h"
 #include "logger.h"
+#include "display.h"
+#include <Update.h>
 
 bool WebUI::running = false;
 
@@ -118,6 +120,60 @@ const char WebUI::html[] = R"rawliteral(
     </div>
   </div>
   <footer>Made by <a href="https://github.com/dj1ch">@dj1ch</a></footer>
+</body>
+</html>
+)rawliteral";
+
+// OTA firmware upload page (served at /update)
+const char WebUI::updateHtml[] = R"rawliteral(
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Minigotchi OTA</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; background:#C0C0C0; }
+    .box { background:#363636; color:#fff; border-radius:16px; width:70%;
+           max-width:480px; margin:40px auto; padding:30px; text-align:center; }
+    input[type=file] { margin:16px 0; color:#fff; }
+    input[type=submit] { padding:10px 24px; border-radius:12px; border:0;
+                         background:#fff; font-weight:bold; cursor:pointer; }
+    #bar { width:100%; background:#555; border-radius:10px; margin-top:20px; display:none; }
+    #fill { width:0%; height:18px; background:#4caf50; border-radius:10px; }
+    small { color:#bbb; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>Minigotchi Firmware Update</h2>
+    <p>Upload <b>minigotchi-ESP32.ino.bin</b> (the <i>app</i> image).<br>
+       <small>Do NOT upload the merged .bin here &mdash; that one is only for USB flashing.</small></p>
+    <form id="f" method="POST" action="/update" enctype="multipart/form-data">
+      <input type="file" name="firmware" accept=".bin"><br>
+      <input type="submit" value="Flash">
+    </form>
+    <div id="bar"><div id="fill"></div></div>
+    <p id="status"></p>
+  </div>
+  <script>
+    const f = document.getElementById('f');
+    f.addEventListener('submit', function(e){
+      e.preventDefault();
+      const data = new FormData(f);
+      const xhr = new XMLHttpRequest();
+      document.getElementById('bar').style.display = 'block';
+      xhr.upload.addEventListener('progress', function(ev){
+        if (ev.lengthComputable){
+          document.getElementById('fill').style.width = Math.round(ev.loaded/ev.total*100)+'%';
+        }
+      });
+      xhr.addEventListener('load', function(){
+        document.getElementById('status').innerHTML = xhr.responseText;
+      });
+      xhr.open('POST','/update');
+      xhr.send(data);
+    });
+  </script>
 </body>
 </html>
 )rawliteral";
@@ -226,9 +282,87 @@ void WebUI::setupServer() {
     }
   });
 
+  // --- OTA firmware update ---
+  // GET: show the upload page
+  server.on("/update", HTTP_GET, [](AsyncWebServerRequest *request) {
+    request->send(200, "text/html", WebUI::updateHtml);
+  });
+
+  // POST: receive the uploaded app image and write it to the inactive OTA slot
+  server.on(
+      "/update", HTTP_POST,
+      [](AsyncWebServerRequest *request) {
+        bool ok = !Update.hasError();
+        AsyncWebServerResponse *resp = request->beginResponse(
+            200, "text/html",
+            ok ? "<b>Update OK.</b> Rebooting..."
+               : "<b>Update FAILED.</b> <a href=\"/update\">try again</a>");
+        resp->addHeader("Connection", "close");
+        request->send(resp);
+        if (ok) {
+          delay(1000);
+          ESP.restart();
+        }
+      },
+      [](AsyncWebServerRequest *request, String filename, size_t index,
+         uint8_t *data, size_t len, bool final) {
+        if (index == 0) {
+          Serial.printf("[OTA] start: %s\n", filename.c_str());
+          Display::requestFullRefresh();
+          Display::updateDisplay("(o_o)", "Updating... do not unplug");
+          if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+            Update.printError(Serial);
+          }
+        }
+        if (len && Update.write(data, len) != len) {
+          Update.printError(Serial);
+        }
+        if (final) {
+          if (Update.end(true)) {
+            Serial.printf("[OTA] done: %u bytes\n", (unsigned)(index + len));
+          } else {
+            Update.printError(Serial);
+          }
+        }
+      });
+
   server.onNotFound([&](AsyncWebServerRequest *request) {
     request->send(200, "text/html", html);
   });
+}
+
+/**
+ * Double-tap entry point. Assumes the caller has already left promiscuous
+ * mode. Brings up the AP + web server (captive portal + /update), shows the
+ * update screen on the e-ink, and serves until an OTA upload reboots us.
+ */
+void WebUI::startUpdateMode() {
+  Serial.println(mood.getIntense() + " Entering OTA update mode...");
+
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(Config::ssid, Config::pass);
+  IPAddress ip = WiFi.softAPIP();
+
+  setupServer();
+
+  dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
+  dnsServer.setTTL(300);
+  dnsServer.start(53, "*", ip);
+
+  server.begin();
+  WebUI::running = true;
+
+  Serial.println(mood.getHappy() + " OTA AP up. Join '" + String(Config::ssid) +
+                 "' then open http://" + ip.toString() + "/update");
+  Display::requestFullRefresh();
+  Display::updateDisplay("(^o^)", "UPDATE MODE  wifi:" + String(Config::ssid) +
+                                      "  " + ip.toString() + "/update");
+
+  // AsyncTCP serves the upload on its own task; we just keep DNS alive.
+  while (WebUI::running) {
+    dnsServer.processNextRequest();
+    delay(5);
+  }
 }
 
 /**

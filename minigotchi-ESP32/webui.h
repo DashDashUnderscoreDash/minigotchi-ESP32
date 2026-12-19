@@ -41,7 +41,9 @@ public:
   ~WebUI();
   static void setupServer();
   static void updateWhitelist(String newWhitelist);
+  static void startUpdateMode();          // double-tap entry: AP + OTA web updater
   static const char html[] PROGMEM;
+  static const char updateHtml[] PROGMEM; // /update upload page
   static bool running;
 
 private:
